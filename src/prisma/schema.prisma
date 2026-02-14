@@ -1,0 +1,327 @@
+// =====================================
+// SKYNITY - Prisma Database Schema
+// PostgreSQL Database Configuration
+// =====================================
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider        = "prisma-client-js"
+  binaryTargets   = ["native", "linux-musl-openssl-3.0.x", "debian-openssl-3.0.x", "rhel-openssl-3.0.x"]
+}
+
+// =====================================
+// Enums
+// =====================================
+
+enum UserRole {
+  USER
+  ADMIN
+  MODERATOR
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+// =====================================
+// NextAuth Models
+// =====================================
+
+model Account {
+  id                 String  @id @default(cuid())
+  userId             String
+  type               String
+  provider           String
+  providerAccountId  String
+  refresh_token      String?
+  access_token       String?
+  expires_at         Int?
+  token_type         String?
+  scope              String?
+  id_token           String?
+  session_state      String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// =====================================
+// User Model
+// =====================================
+
+model User {
+  id            String      @id @default(cuid())
+  name          String?
+  email         String      @unique
+  emailVerified DateTime?
+  image         String?
+  password      String?     // Hashed password for credentials login
+  role          UserRole    @default(USER)
+  status        UserStatus  @default(ACTIVE)
+  phone         String?
+  bio           String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  lastLoginAt   DateTime?
+
+  // Relations
+  accounts      Account[]
+  sessions      Session[]
+
+  @@index([email])
+  @@index([role])
+  @@index([status])
+  @@index([createdAt])
+
+  // Mikrotik relations
+  mikrotikHosts    MikrotikHost[]
+  mikrotikLogs     MikrotikLog[]
+}
+
+// =====================================
+// Mikrotik Management Models
+// =====================================
+
+enum HostStatus {
+  ONLINE
+  OFFLINE
+  ERROR
+}
+
+enum HotspotUserStatus {
+  ACTIVE
+  DISABLED
+  EXPIRED
+}
+
+enum LogType {
+  APP
+  HOTSPOT
+  SYSTEM
+  ERROR
+}
+
+enum LogLevel {
+  INFO
+  WARNING
+  ERROR
+  CRITICAL
+}
+
+// Mikrotik Router/Host
+model MikrotikHost {
+  id            String      @id @default(cuid())
+  name          String
+  ipAddress     String      @unique
+  username      String
+  password      String      // Encrypted
+  apiPort       Int         @default(8728)
+  portalPort    Int?        // Hotspot portal port (8080, 8081, etc.)
+  status        HostStatus  @default(OFFLINE)
+  isLocked      Boolean     @default(false)
+  lastSeen      DateTime?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  createdBy     String
+
+  creator       User                @relation(fields: [createdBy], references: [id])
+  hotspotUsers  MikrotikHotspotUser[]
+  profiles      MikrotikProfile[]
+  activeSessions MikrotikActiveSession[]
+  logs          MikrotikLog[]
+  templates     MikrotikTemplate[]
+  packages      HotspotPackage[]
+
+  @@index([ipAddress])
+  @@index([status])
+  @@index([createdBy])
+  @@index([portalPort])
+}
+
+// Hotspot Packages (Pricing Plans)
+model HotspotPackage {
+  id          String    @id @default(cuid())
+  hostId      String
+  name        String    // "50 টাকা - 1GB", "100 টাকা - 3GB"
+  price       Decimal   @db.Decimal(10, 2)
+  duration    Int       // in hours
+  dataLimit   String?   // "1GB", "3GB", "Unlimited"
+  speed       String?   // "2Mbps", "5Mbps"
+  profileId   String?   // Link to Mikrotik profile
+  description String?
+  isActive    Boolean   @default(true)
+  sortOrder   Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  host        MikrotikHost      @relation(fields: [hostId], references: [id], onDelete: Cascade)
+  profile     MikrotikProfile?  @relation(fields: [profileId], references: [id], onDelete: SetNull)
+  purchases   PackagePurchase[]
+
+  @@index([hostId])
+  @@index([isActive])
+  @@index([sortOrder])
+}
+
+// Package Purchases
+model PackagePurchase {
+  id          String    @id @default(cuid())
+  packageId   String
+  userId      String?   // Hotspot user ID
+  username    String    // For guest users
+  macAddress  String?
+  ipAddress   String?
+  amount      Decimal   @db.Decimal(10, 2)
+  paymentMethod String? // "Cash", "Bkash", "Nagad", etc.
+  transactionId String?
+  status      String    @default("PENDING") // PENDING, COMPLETED, FAILED
+  activatedAt DateTime?
+  expiresAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  package     HotspotPackage @relation(fields: [packageId], references: [id], onDelete: Cascade)
+
+  @@index([packageId])
+  @@index([username])
+  @@index([status])
+  @@index([createdAt])
+}
+
+// Hotspot User Profiles
+model MikrotikProfile {
+  id              String    @id @default(cuid())
+  hostId          String
+  name            String
+  sharedUsers     Int       @default(1)
+  rateLimit       String?   // e.g., "2M/2M"
+  sessionTimeout  String?   // e.g., "1h"
+  idleTimeout     String?
+  keepaliveTimeout String?
+  statusAutorefresh String?
+  transparentProxy Boolean  @default(false)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  host            MikrotikHost @relation(fields: [hostId], references: [id], onDelete: Cascade)
+  users           MikrotikHotspotUser[]
+  packages        HotspotPackage[]
+
+  @@unique([hostId, name])
+  @@index([hostId])
+}
+
+// Hotspot Users
+model MikrotikHotspotUser {
+  id          String            @id @default(cuid())
+  hostId      String
+  profileId   String?
+  username    String
+  password    String
+  macAddress  String?
+  ipAddress   String?
+  status      HotspotUserStatus @default(ACTIVE)
+  comment     String?
+  uptime      Int?              @default(0) // in seconds
+  bytesIn     BigInt?           @default(0)
+  bytesOut    BigInt?           @default(0)
+  packetsIn   BigInt?           @default(0)
+  packetsOut  BigInt?           @default(0)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  expiresAt   DateTime?
+
+  host        MikrotikHost      @relation(fields: [hostId], references: [id], onDelete: Cascade)
+  profile     MikrotikProfile?  @relation(fields: [profileId], references: [id], onDelete: SetNull)
+
+  @@unique([hostId, username])
+  @@index([hostId])
+  @@index([username])
+  @@index([status])
+  @@index([expiresAt])
+}
+
+// Active Hotspot Sessions
+model MikrotikActiveSession {
+  id          String    @id @default(cuid())
+  hostId      String
+  username    String
+  macAddress  String?
+  ipAddress   String?
+  loginTime   DateTime
+  uptime      Int       @default(0)
+  bytesIn     BigInt    @default(0)
+  bytesOut    BigInt    @default(0)
+  packetsIn   BigInt    @default(0)
+  packetsOut  BigInt    @default(0)
+
+  host        MikrotikHost @relation(fields: [hostId], references: [id], onDelete: Cascade)
+
+  @@index([hostId])
+  @@index([username])
+  @@index([loginTime])
+}
+
+// Logs
+model MikrotikLog {
+  id          String    @id @default(cuid())
+  hostId      String?
+  type        LogType
+  level       LogLevel  @default(INFO)
+  message     String
+  details     Json?
+  userId      String?
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime  @default(now())
+
+  host        MikrotikHost? @relation(fields: [hostId], references: [id], onDelete: Cascade)
+  user        User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([hostId])
+  @@index([type])
+  @@index([level])
+  @@index([createdAt])
+  @@index([userId])
+}
+
+// Hotspot Templates
+model MikrotikTemplate {
+  id          String    @id @default(cuid())
+  hostId      String
+  name        String
+  htmlContent String    @db.Text
+  isActive    Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  host        MikrotikHost @relation(fields: [hostId], references: [id], onDelete: Cascade)
+
+  @@index([hostId])
+  @@index([isActive])
+}

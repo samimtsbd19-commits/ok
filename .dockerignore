@@ -1,0 +1,79 @@
+# =====================================
+# SKYNITY - Docker Ignore (Dokploy build)
+# Do NOT ignore: src/prisma/schema.prisma, src/prisma/migrations
+# =====================================
+
+# Dependencies
+node_modules
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+pnpm-lock.yaml
+.pnpm-store
+
+# Build outputs
+.next
+out
+dist
+build
+
+# Environment (set in Dokploy)
+.env
+.env*
+!.env.example
+!.env.production.example
+
+# IDE / OS
+.vscode
+.idea
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+*.log
+
+# Git
+.git
+.gitignore
+.gitattributes
+
+# Docker
+Dockerfile*
+docker-compose*
+.dockerignore
+
+# Tests
+coverage
+.nyc_output
+*.test.ts
+*.test.tsx
+*.spec.ts
+*.spec.tsx
+__tests__
+**/__tests__
+
+# Docs (optional)
+README.md
+CHANGELOG.md
+LICENSE
+docs
+*.md
+
+# Prisma: only exclude local SQLite files (KEEP schema + migrations)
+src/prisma/*.db
+src/prisma/*.db-journal
+*.db
+*.db-journal
+
+# Misc
+.editorconfig
+.eslintrc*
+.prettierrc*
+.stylelintrc*
+tsconfig.tsbuildinfo
+verify-docker-setup.sh
+start-docker.sh
+start-docker.ps1
+.github

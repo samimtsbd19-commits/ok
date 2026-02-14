@@ -1,0 +1,112 @@
+# =====================================
+# SKYNITY - Docker Compose Configuration
+# Next.js Admin Template with PostgreSQL
+# =====================================
+
+version: '3.9'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:16-alpine
+    container_name: skynity-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-skynity}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-skynity_secure_password_2024}
+      POSTGRES_DB: ${POSTGRES_DB:-skynity_db}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    networks:
+      - skynity-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-skynity}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Next.js Application
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3000/api}
+        BASEPATH: ${BASEPATH:-}
+        DATABASE_URL: postgresql://${POSTGRES_USER:-skynity}:${POSTGRES_PASSWORD:-skynity_secure_password_2024}@postgres:5432/${POSTGRES_DB:-skynity_db}?schema=public
+    container_name: skynity-app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # App URLs
+      BASEPATH: ${BASEPATH:-}
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
+      NEXT_PUBLIC_DOCS_URL: ${NEXT_PUBLIC_DOCS_URL:-https://demos.pixinvent.com/vuexy-nextjs-admin-template/documentation}
+
+      # API
+      API_URL: ${API_URL:-http://localhost:3000/api}
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3000/api}
+
+      # NextAuth
+      NEXTAUTH_BASEPATH: ${BASEPATH:-}/api/auth
+      NEXTAUTH_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}${BASEPATH:-}/api/auth
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:-change-this-to-a-secure-random-string-in-production}
+
+      # OAuth (Optional)
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+
+      # Database
+      DATABASE_URL: postgresql://${POSTGRES_USER:-skynity}:${POSTGRES_PASSWORD:-skynity_secure_password_2024}@postgres:5432/${POSTGRES_DB:-skynity_db}?schema=public
+
+      # Mapbox (Optional)
+      MAPBOX_ACCESS_TOKEN: ${MAPBOX_ACCESS_TOKEN:-}
+
+      # Node
+      NODE_ENV: production
+      PORT: 3000
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    networks:
+      - skynity-network
+    volumes:
+      # Persist uploads and user data (if any)
+      - app_uploads:/app/public/uploads
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Adminer - Database Management UI (Optional - Remove in production)
+  adminer:
+    image: adminer:latest
+    container_name: skynity-adminer
+    restart: unless-stopped
+    depends_on:
+      - postgres
+    ports:
+      - "${ADMINER_PORT:-8080}:8080"
+    networks:
+      - skynity-network
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres
+      ADMINER_DESIGN: nette
+
+networks:
+  skynity-network:
+    driver: bridge
+    name: skynity-network
+
+volumes:
+  postgres_data:
+    name: skynity-postgres-data
+  app_uploads:
+    name: skynity-app-uploads

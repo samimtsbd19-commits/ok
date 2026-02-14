@@ -1,0 +1,92 @@
+# =====================================
+# SKYNITY - Development Docker Compose
+# For local development with hot reload
+# =====================================
+
+version: '3.9'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:16-alpine
+    container_name: skynity-dev-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-skynity}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-skynity_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-skynity_dev_db}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgres_dev_data:/var/lib/postgresql/data
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    networks:
+      - skynity-dev-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-skynity}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Next.js Development Server
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    container_name: skynity-dev-app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # App URLs
+      BASEPATH: ${BASEPATH:-}
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3001}
+
+      # Database
+      DATABASE_URL: postgresql://${POSTGRES_USER:-skynity}:${POSTGRES_PASSWORD:-skynity_dev}@postgres:5432/${POSTGRES_DB:-skynity_dev_db}?schema=public
+
+      # NextAuth
+      NEXTAUTH_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3001}/api/auth
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:-dev-secret-key-change-in-production}
+
+      # Node
+      NODE_ENV: development
+    ports:
+      - "${APP_PORT:-3001}:3000"
+    networks:
+      - skynity-dev-network
+    volumes:
+      # Mount source for hot reload
+      - ./src:/app/src
+      - ./public:/app/public
+      - ./package.json:/app/package.json
+      - ./next.config.ts:/app/next.config.ts
+      - ./tsconfig.json:/app/tsconfig.json
+      - ./tailwind.config.ts:/app/tailwind.config.ts
+      - /app/node_modules
+      - /app/.next
+    command: pnpm dev
+
+  # Adminer - Database Management
+  adminer:
+    image: adminer:latest
+    container_name: skynity-dev-adminer
+    restart: unless-stopped
+    depends_on:
+      - postgres
+    ports:
+      - "${ADMINER_PORT:-8081}:8080"
+    networks:
+      - skynity-dev-network
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres
+
+networks:
+  skynity-dev-network:
+    driver: bridge
+    name: skynity-dev-network
+
+volumes:
+  postgres_dev_data:
+    name: skynity-dev-postgres-data
